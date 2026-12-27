@@ -381,11 +381,10 @@
           ADD_ATTR: ["target", "rel"],
         });
         return clean
-          .replace(/<table/g, '<div class="table-wrap"><table')
+          .replace(/<table\b/g, '<div class="table-wrap"><table')
           .replace(/<\/table>/g, "</table></div>");
       }
-      return esc(text).replace(/
-/g, "<br>");
+      return esc(text).replace(/\n/g, "<br>");
     }
     function appendUserMessage(text) {
       const empty = thread.querySelector(".empty");
