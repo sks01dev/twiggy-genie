@@ -1,3 +1,4 @@
+from mcp.server.transport_security import TransportSecuritySettings
 import os
 from typing import Any
 
@@ -9,7 +10,7 @@ from backend.core.guardrails import GuardrailError
 
 load_dotenv()
 
-mcp = FastMCP("twiggy-genie-mcp", stateless_http=True, json_response=True)
+mcp = FastMCP("twiggy-genie-mcp", stateless_http=True, json_response=True, transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
 
 
 def _run(fn, *args, **kwargs) -> dict[str, Any]:
