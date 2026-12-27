@@ -97,5 +97,5 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Author
 
-Built by **Shivam Kumar Swarnkar** for India AI Open (Round 2).  
+Built by **Shivam Kumar Swarnkar** for India AI Open.  
 GitHub: [@sks01dev](https://github.com/sks01dev)
