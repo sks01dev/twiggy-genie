@@ -1,11 +1,10 @@
 # Twiggy Genie
-
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
-![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-111827?style=flat-square)
-![Gemini](https://img.shields.io/badge/Gemini-Tool%20Calling-4285F4?style=flat-square&logo=google&logoColor=white)
-![Groq](https://img.shields.io/badge/Groq-Fallback-F55036?style=flat-square)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-111827?style=flat-square)](https://modelcontextprotocol.io/)
+[![Gemini](https://img.shields.io/badge/Gemini-Tool%20Calling-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
+[![Groq](https://img.shields.io/badge/Groq-Fallback-F55036?style=flat-square)](https://groq.com/)
 
 Twiggy Genie is an AI food-ordering platform consisting of a PostgreSQL-backed **Twiggy Commerce REST API**, a remote **Streamable HTTP MCP server** (`/mcp/mcp`), and **Genie**, a web assistant with visible tool execution, live cart/order hydration, and deterministic safety guardrails.
 
