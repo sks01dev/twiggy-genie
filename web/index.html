@@ -224,6 +224,20 @@
     .mini-btn { height: 24px; min-width: 24px; padding: 0 7px; font-size: 11.5px; border-radius: 6px; line-height: 1; }
     .mini-btn.danger { border-color: var(--err-border); color: var(--err-text); background: transparent; }
 
+
+    .thread, .rail, .table-wrap, .status-box, .trace-box {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .thread::-webkit-scrollbar,
+    .rail::-webkit-scrollbar,
+    .table-wrap::-webkit-scrollbar,
+    .status-box::-webkit-scrollbar,
+    .trace-box::-webkit-scrollbar { display: none; }
+    .table-wrap { width: 100%; overflow-x: auto; margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+    .table-wrap table { margin: 0; border: none; border-radius: 0; }
+    .workspace { transition: grid-template-columns 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+
 </style>
   <link rel="icon" href="data:," />
 </head>
@@ -350,12 +364,17 @@
       thread.innerHTML = '<div class="empty"><h2>Where should we eat tonight?</h2><p>Checked for your diet, allergies, and open kitchens before you pay.</p></div>';
     }
 
+    function renderInline(raw) {
+      return esc(String(raw || ""))
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    }
+
     function renderMd(raw) {
-      const clean = String(raw || "").replace(/^>\s*[•-]\s*/gm, "- ");
-      const lines = clean.split("\n");
+      const lines = String(raw || "").replace(/^>\s*[•-]\s*/gm, "- ").split("\n");
       const out = [];
       let i = 0;
-
       while (i < lines.length) {
         const line = lines[i];
         if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
@@ -367,43 +386,39 @@
             i++;
           }
           out.push(
-            "<table><thead><tr>" +
-            headers.map((h) => `<th>${esc(h)}</th>`).join("") +
+            '<div class="table-wrap"><table><thead><tr>' +
+            headers.map((h) => `<th>${renderInline(h)}</th>`).join("") +
             "</tr></thead><tbody>" +
-            rows.map((r) => "<tr>" + r.map((c) => `<td>${esc(c)}</td>`).join("") + "</tr>").join("") +
-            "</tbody></table>"
+            rows.map((r) => "<tr>" + r.map((c) => `<td>${renderInline(c)}</td>`).join("") + "</tr>").join("") +
+            "</tbody></table></div>"
           );
           continue;
         }
         if (/^#{1,3}\s+/.test(line)) {
-          out.push(`<h3>${esc(line.replace(/^#{1,3}\s+/, ""))}</h3>`);
+          out.push(`<h3>${renderInline(line.replace(/^#{1,3}\s+/, ""))}</h3>`);
           i++;
           continue;
         }
         if (/^[-*]\s+/.test(line)) {
           const items = [];
           while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-            items.push(`<li>${esc(lines[i].replace(/^[-*]\s+/, ""))}</li>`);
+            items.push(`<li>${renderInline(lines[i].replace(/^[-*]\s+/, ""))}</li>`);
             i++;
           }
           out.push(`<ul>${items.join("")}</ul>`);
           continue;
         }
         if (line.startsWith("> ")) {
-          out.push(`<blockquote>${esc(line.slice(2))}</blockquote>`);
+          out.push(`<blockquote>${renderInline(line.slice(2))}</blockquote>`);
           i++;
           continue;
         }
-        if (line.trim() === "") {
-          i++;
-          continue;
-        }
-        out.push(`<p>${esc(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</p>`);
+        if (!line.trim()) { i++; continue; }
+        out.push(`<p>${renderInline(line)}</p>`);
         i++;
       }
       return out.join("");
     }
-
     function appendUserMessage(text) {
       const empty = thread.querySelector(".empty");
       if (empty) empty.remove();
@@ -500,6 +515,7 @@
       token = d.token;
       sessionKey = p.key;
       await refreshCart();
+      await refreshOrders();
       return true;
     }
 
@@ -519,6 +535,20 @@
         d.items.map((i) => `<div class="line"><span>${esc(i.dish_name)} × ${i.quantity}</span><span>₹${i.line_total}</span></div>`).join("") +
         `<div class="total"><span>Subtotal</span><span>₹${d.subtotal}</span></div>`;
     }
+    async function refreshOrders() {
+      if (!token) return;
+      const r = await fetch("/api/orders", { headers: { Authorization: `Bearer ${token}` } });
+      const d = await r.json();
+      const latest = (d.orders || [])[0];
+      if (latest?.order_id) {
+        document.getElementById("orderId").value = latest.order_id;
+        trackOrder(latest.order_id);
+      } else {
+        document.getElementById("orderId").value = "";
+        document.getElementById("orderBox").textContent = "Idle";
+      }
+    }
+
     function trackOrder(id) {
       if (pollTimer) clearInterval(pollTimer);
       const box = document.getElementById("orderBox");
@@ -568,6 +598,8 @@
       setComposerLocked(true);
       appendUserMessage(message);
 
+      const cartBoxEl = document.getElementById("cartBox");
+      if (cartBoxEl) cartBoxEl.dataset.syncing = "1";
       const wave = createWaveIndicator();
       thread.appendChild(wave);
       thread.scrollTop = thread.scrollHeight;
@@ -589,6 +621,7 @@
         history.push({ role: "user", content: message }, { role: "assistant", content: reply });
         document.getElementById("traceBox").textContent = JSON.stringify(d.tool_trace || [], null, 2);
 
+        await refreshCart();
         const cartBox = document.getElementById("cartBox");
         if (d.preview?.confirmation_id) {
           const p = d.preview;
@@ -614,12 +647,14 @@
         if (d.order?.order_id) {
           document.getElementById("orderId").value = d.order.order_id;
           trackOrder(d.order.order_id);
+          await refreshCart();
         }
-        await refreshCart();
       } catch (err) {
         appendAssistantMessage(String(err), message, true);
       } finally {
         if (wave.parentNode) wave.remove();
+        const cartBoxEl = document.getElementById("cartBox");
+        if (cartBoxEl) delete cartBoxEl.dataset.syncing;
         setComposerLocked(false);
       }
     });

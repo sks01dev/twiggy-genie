@@ -67,6 +67,11 @@ def view_cart(user_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+def clear_cart(user_id: str) -> dict[str, Any]:
+    return _run(commerce.clear_cart, user_id=user_id)
+
+
+@mcp.tool()
 def preview_order(user_id: str, delivery_address: str | None = None) -> dict[str, Any]:
     return _run(commerce.preview_order, user_id=user_id, delivery_address=delivery_address)
 

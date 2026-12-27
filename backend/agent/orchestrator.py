@@ -1,5 +1,7 @@
 import json
 import os
+import urllib.error
+import urllib.request
 from typing import Any
 
 from groq import Groq, NotFoundError
@@ -10,125 +12,95 @@ from backend.core.guardrails import GuardrailError
 SYSTEM_PROMPT = """You are Twiggy Genie, a helpful, honest food-ordering assistant.
 Rules:
 1. Always call tools for restaurant discovery, menus, cart updates, previews, orders, and tracking. Never invent dishes, prices, or ETAs.
-2. Respect the user's diet, allergens, and open-restaurant status. Never pass diet labels ('veg', 'jain', 'eggetarian', 'nonveg') as `cuisine` in search_restaurants; only use the exact allowed `city` and `cuisine` enum values, then call get_menu with veg_only=true when the user wants vegetarian options. If a guardrail blocks an action, explain the exact reason clearly and suggest safe alternatives.
-3. Never place an order without calling preview_order first and getting explicit user confirmation.
-4. If requires_high_value_ack is true (order > ₹2,000), ask the user to explicitly confirm high-value checkout before calling place_order with confirm_high_value=true.
+2. Respect the user's diet, allergens, and open-restaurant status. Never pass diet labels ('veg', 'jain', 'eggetarian', 'nonveg') as `cuisine` in search_restaurants; use get_menu with veg_only=true for vegetarian requests.
+3. Never claim you cleared, added, or previewed a cart/order unless you executed the tool in this turn. If the user asks to clear the cart, call clear_cart immediately.
+4. Never place an order without calling preview_order first and getting explicit user confirmation.
+5. If requires_high_value_ack is true (order > ₹2,000), ask for explicit confirmation before calling place_order with confirm_high_value=true.
 """
 
-FALLBACK_MODELS = [
-    "llama-3.1-8b-instant",
-    "openai/gpt-oss-20b",
-    "openai/gpt-oss-120b",
-    "llama-3.3-70b-versatile",
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+GROQ_MODELS = ["llama-3.1-8b-instant"]
+
+TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "name": "search_restaurants",
+        "description": "Search restaurants by city, cuisine, open status, or max price band.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string", "enum": ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"]},
+                "cuisine": {"type": "string", "enum": ["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"]},
+                "open_only": {"type": "boolean"},
+                "max_price_band": {"type": "integer"},
+            },
+        },
+    },
+    {
+        "name": "get_menu",
+        "description": "Fetch dishes for a restaurant with user safety flags.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "restaurant_id": {"type": "string"},
+                "veg_only": {"type": "boolean"},
+                "max_spice": {"type": "integer"},
+            },
+            "required": ["restaurant_id"],
+        },
+    },
+    {
+        "name": "add_to_cart",
+        "description": "Add a dish to the user's cart after guardrail checks.",
+        "parameters": {
+            "type": "object",
+            "properties": {"dish_id": {"type": "string"}, "quantity": {"type": "integer"}},
+            "required": ["dish_id"],
+        },
+    },
+    {
+        "name": "view_cart",
+        "description": "View current cart items, subtotal, and cart hash.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "clear_cart",
+        "description": "Clear all items from the user's cart.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "preview_order",
+        "description": "Create a two-phase checkout confirmation and ETA preview.",
+        "parameters": {"type": "object", "properties": {"delivery_address": {"type": "string"}}},
+    },
+    {
+        "name": "place_order",
+        "description": "Finalize an order using a confirmation_id from preview_order.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "confirmation_id": {"type": "string"},
+                "confirm_high_value": {"type": "boolean"},
+                "delivery_address": {"type": "string"},
+            },
+            "required": ["confirmation_id"],
+        },
+    },
+    {
+        "name": "track_order",
+        "description": "Track live status of an existing order.",
+        "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]},
+    },
+    {
+        "name": "cancel_order",
+        "description": "Cancel an order before it is out for delivery.",
+        "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]},
+    },
 ]
 
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "search_restaurants",
-            "description": "Search restaurants by city, cuisine, open status, or max price band.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "city": {"type": "string", "enum": ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"]},
-                    "cuisine": {"type": "string", "enum": ["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"], "description": "Culinary style only; never pass veg/jain/eggetarian/nonveg."},
-                    "open_only": {"type": "boolean", "default": True},
-                    "max_price_band": {"type": "integer"},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_menu",
-            "description": "Fetch dishes for a restaurant with user safety flags.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "restaurant_id": {"type": "string"},
-                    "veg_only": {"type": "boolean", "default": False},
-                    "max_spice": {"type": "integer"},
-                },
-                "required": ["restaurant_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "add_to_cart",
-            "description": "Add a dish to the user's cart after guardrail checks.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "dish_id": {"type": "string"},
-                    "quantity": {"type": "integer", "default": 1},
-                },
-                "required": ["dish_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "view_cart",
-            "description": "View current cart items, subtotal, and cart hash.",
-            "parameters": {"type": "object", "properties": {}},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "preview_order",
-            "description": "Create a two-phase checkout confirmation and ETA preview.",
-            "parameters": {
-                "type": "object",
-                "properties": {"delivery_address": {"type": "string"}},
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "place_order",
-            "description": "Finalize an order using a confirmation_id from preview_order.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "confirmation_id": {"type": "string"},
-                    "confirm_high_value": {"type": "boolean", "default": False},
-                    "delivery_address": {"type": "string"},
-                },
-                "required": ["confirmation_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "track_order",
-            "description": "Track live status of an existing order.",
-            "parameters": {
-                "type": "object",
-                "properties": {"order_id": {"type": "string"}},
-                "required": ["order_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "cancel_order",
-            "description": "Cancel an order before it is out for delivery.",
-            "parameters": {
-                "type": "object",
-                "properties": {"order_id": {"type": "string"}},
-                "required": ["order_id"],
-            },
-        },
-    },
+GROQ_TOOLS = [{"type": "function", "function": spec} for spec in TOOL_SPECS]
+GEMINI_TOOLS = [
+    ({k: v for k, v in spec.items() if k != "parameters"} if not (spec.get("parameters") or {}).get("properties") else spec)
+    for spec in TOOL_SPECS
 ]
 
 
@@ -136,14 +108,16 @@ def _execute_tool(name: str, args: dict[str, Any], user_id: str) -> dict[str, An
     try:
         if name == "search_restaurants":
             res = commerce.search_restaurants(**args)
-            if isinstance(res, dict) and not res.get("data"):
-                res = {**res, "hint": "No matches for this filter; retry once without cuisine or with open_only=False if needed."}
+            if not res:
+                return {"ok": True, "data": [], "hint": "No matches; retry without cuisine."}
         elif name == "get_menu":
             res = commerce.get_menu(user_id=user_id, **args)
         elif name == "add_to_cart":
             res = commerce.add_to_cart(user_id=user_id, **args)
         elif name == "view_cart":
             res = commerce.view_cart(user_id=user_id)
+        elif name == "clear_cart":
+            res = commerce.clear_cart(user_id=user_id)
         elif name == "preview_order":
             res = commerce.preview_order(user_id=user_id, **args)
         elif name == "place_order":
@@ -161,104 +135,200 @@ def _execute_tool(name: str, args: dict[str, Any], user_id: str) -> dict[str, An
         return {"ok": False, "error": {"code": "TOOL_ERROR", "message": str(exc)}}
 
 
-def _create_completion(client: Groq, candidates: list[str], messages: list[dict[str, Any]]):
-    last_err: Exception | None = None
-    for model_id in candidates:
-        try:
-            resp = client.chat.completions.create(
-                model=model_id,
-                messages=messages,
-                tools=TOOLS,
-                tool_choice="auto",
-                temperature=0.2,
-            )
-            return resp, model_id
-        except NotFoundError as exc:
-            last_err = exc
-            continue
-    raise last_err or RuntimeError("No supported Groq model available.")
-
-
-def _build_messages(
-    message: str,
-    history: list[dict[str, Any]] | None,
-) -> list[dict[str, Any]]:
-    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    if history:
-        messages.extend(history[-10:])
-    messages.append({"role": "user", "content": message})
-    return messages
-
-
-def _dispatch_tool_calls(
-    tool_calls: list[Any],
-    messages: list[dict[str, Any]],
-    trace: list[dict[str, Any]],
-    user_id: str,
+def _extract_state(
+    result: dict[str, Any],
     preview: dict[str, Any] | None,
     order: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    messages.append(
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
+    if result.get("ok") and isinstance(result.get("data"), dict):
+        data = result["data"]
+        if "confirmation_id" in data:
+            preview = data
+        if "order_id" in data and "status" in data and "total" in data:
+            order = data
+    return preview, order
+
+
+def _run_gemini_turn(
+    user_id: str,
+    message: str,
+    history: list[dict[str, Any]] | None,
+    max_steps: int,
+) -> dict[str, Any] | None:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return None
+
+    env_model = os.environ.get("GEMINI_MODEL")
+    models = list(dict.fromkeys(m for m in ([env_model] + GEMINI_MODELS) if m))
+
+    contents: list[dict[str, Any]] = []
+    for h in (history or [])[-6:]:
+        role = "model" if h.get("role") == "assistant" else "user"
+        if h.get("content"):
+            contents.append({"role": role, "parts": [{"text": str(h["content"])}]})
+    contents.append({"role": "user", "parts": [{"text": message}]})
+
+    trace: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    preview: dict[str, Any] | None = None
+    order: dict[str, Any] | None = None
+    active_model: str | None = None
+
+    for _ in range(max_steps):
+        payload: dict[str, Any] | None = None
+        for model_id in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
+            body = json.dumps(
                 {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
+                    "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                    "contents": contents,
+                    "tools": [{"functionDeclarations": GEMINI_TOOLS}],
+                    "generationConfig": {"temperature": 0.2},
                 }
-                for tc in tool_calls
-            ],
-        }
-    )
+            ).encode("utf-8")
+            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                active_model = model_id
+                models = [model_id] + [m for m in models if m != model_id]
+                break
+            except urllib.error.HTTPError as exc:
+                print(f"[Gemini {model_id}] HTTP {exc.code}: {exc.read().decode('utf-8', 'ignore')[:200]}")
+                continue
+            except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+                print(f"[Gemini {model_id}] Error: {exc}")
+                continue
 
-    seen_calls = getattr(_dispatch_tool_calls, '_seen', None)
-    if seen_calls is None:
-        seen_calls = set()
-    for tc in tool_calls:
-        name = tc.function.name
-        raw_args = tc.function.arguments or "{}"
-        try:
-            args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
-        except Exception:
-            args = {}
-        if not isinstance(args, dict):
-            args = {}
-        call_sig = (name, json.dumps(args, sort_keys=True, default=str))
-        if call_sig in seen_calls:
-            cached = {"ok": True, "cached": True, "note": "Duplicate tool call skipped; summarize results or preview checkout."}
-            trace.append({"tool": name, "args": args, "result": cached})
-            messages.append({"role": "tool", "tool_call_id": tc.id, "content": json.dumps(cached)})
-            continue
-        seen_calls.add(call_sig)
-        try:
-            args = json.loads(tc.function.arguments or "{}")
-        except json.JSONDecodeError:
-            args = {}
+        if not payload:
+            return None if not trace else _cap_summary(user_id, active_model, trace, preview, order)
 
-        result = _execute_tool(name, args, user_id=user_id)
-        trace.append({"tool": name, "args": args, "result": result})
+        parts = (((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+        fn_calls = [p["functionCall"] for p in parts if isinstance(p, dict) and "functionCall" in p]
+        if not fn_calls:
+            reply = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+            return {"reply": reply, "model": active_model, "tool_trace": trace, "preview": preview, "order": order}
 
-        if result.get("ok") and isinstance(result.get("data"), dict):
-            data = result["data"]
-            if "confirmation_id" in data:
-                preview = data
-            if "order_id" in data and "status" in data and "total" in data:
-                order = data
+        contents.append({"role": "model", "parts": parts})
+        response_parts: list[dict[str, Any]] = []
+        for fc in fn_calls:
+            name = fc.get("name", "")
+            args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+            sig = (name, json.dumps(args, sort_keys=True, default=str))
+            if sig in seen:
+                result = {"ok": True, "cached": True, "note": "Duplicate tool call skipped."}
+            else:
+                seen.add(sig)
+                result = _execute_tool(name, args, user_id=user_id)
+            trace.append({"tool": name, "args": args, "result": result})
+            preview, order = _extract_state(result, preview, order)
+            response_parts.append({"functionResponse": {"name": name, "response": result}})
+
+        contents.append({"role": "user", "parts": response_parts})
+
+    return _cap_summary(user_id, active_model, trace, preview, order)
+
+
+def _run_groq_turn(
+    user_id: str,
+    message: str,
+    history: list[dict[str, Any]] | None,
+    model: str | None,
+    max_steps: int,
+) -> dict[str, Any]:
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("Neither GEMINI_API_KEY nor GROQ_API_KEY is available.")
+
+    client = Groq(api_key=api_key, max_retries=0)
+    env_model = model or os.environ.get("GROQ_MODEL")
+    candidates = list(dict.fromkeys(m for m in (GROQ_MODELS + [env_model]) if m and "gpt-oss" not in m))
+
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if history:
+        messages.extend(history[-6:])
+    messages.append({"role": "user", "content": message})
+
+    trace: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    preview: dict[str, Any] | None = None
+    order: dict[str, Any] | None = None
+    active_model: str | None = None
+
+    for _ in range(max_steps):
+        resp = None
+        for model_id in candidates:
+            try:
+                resp = client.chat.completions.create(
+                    model=model_id,
+                    messages=messages,
+                    tools=GROQ_TOOLS,
+                    tool_choice="auto",
+                    temperature=0.2,
+                )
+                active_model = model_id
+                break
+            except (NotFoundError, Exception):
+                continue
+
+        if resp is None:
+            return _cap_summary(user_id, active_model, trace, preview, order)
+
+        msg = resp.choices[0].message
+        tool_calls = msg.tool_calls or []
+        if not tool_calls:
+            return {"reply": msg.content or "", "model": active_model, "tool_trace": trace, "preview": preview, "order": order}
 
         messages.append(
             {
-                "role": "tool",
-                "tool_call_id": tc.id,
-                "content": json.dumps(result),
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"id": tc.id, "type": "function", "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                    for tc in tool_calls
+                ],
             }
         )
+        for tc in tool_calls:
+            name = tc.function.name
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except Exception:
+                args = {}
+            if not isinstance(args, dict):
+                args = {}
+            sig = (name, json.dumps(args, sort_keys=True, default=str))
+            if sig in seen:
+                result = {"ok": True, "cached": True, "note": "Duplicate tool call skipped."}
+            else:
+                seen.add(sig)
+                result = _execute_tool(name, args, user_id=user_id)
+            trace.append({"tool": name, "args": args, "result": result})
+            preview, order = _extract_state(result, preview, order)
+            messages.append({"role": "tool", "tool_call_id": tc.id, "content": json.dumps(result)})
 
-    return preview, order
+    return _cap_summary(user_id, active_model, trace, preview, order)
+
+
+def _cap_summary(
+    user_id: str,
+    model: str | None,
+    trace: list[dict[str, Any]],
+    preview: dict[str, Any] | None,
+    order: dict[str, Any] | None,
+) -> dict[str, Any]:
+    cart_state = commerce.view_cart(user_id=user_id)
+    count = len(cart_state.get("items") or [])
+    subtotal = cart_state.get("subtotal", 0)
+    note = "Checkout preview is ready in the Cart panel." if preview else "Review your Cart and Activity Log."
+    return {
+        "reply": f"Completed tool checks. Cart has {count} item(s) (subtotal ₹{subtotal}). {note}",
+        "model": model or "fallback-summary",
+        "tool_trace": trace,
+        "preview": preview,
+        "order": order,
+    }
 
 
 def run_agent_turn(
@@ -266,49 +336,9 @@ def run_agent_turn(
     message: str,
     history: list[dict[str, Any]] | None = None,
     model: str | None = None,
-    max_steps: int = 6,
+    max_steps: int = 5,
 ) -> dict[str, Any]:
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("GROQ_API_KEY is not set.")
-
-    client = Groq(api_key=api_key)
-    env_model = model or os.environ.get("GROQ_MODEL")
-    candidates = list(dict.fromkeys(m for m in ([env_model] + FALLBACK_MODELS) if m))
-    messages = _build_messages(message, history)
-
-    trace: list[dict[str, Any]] = []
-    preview: dict[str, Any] | None = None
-    order: dict[str, Any] | None = None
-    active_model: str | None = None
-
-    for _ in range(max_steps):
-        resp, active_model = _create_completion(client, candidates, messages)
-        candidates = [active_model] + [m for m in candidates if m != active_model]
-
-        msg = resp.choices[0].message
-        tool_calls = msg.tool_calls or []
-        if not tool_calls:
-            return {
-                "reply": msg.content or "",
-                "model": active_model,
-                "tool_trace": trace,
-                "preview": preview,
-                "order": order,
-            }
-
-        preview, order = _dispatch_tool_calls(
-            tool_calls, messages, trace, user_id, preview, order
-        )
-
-    return {
-        "reply": (
-            f"I checked your available options and current cart ({len((commerce.view_cart(user_id).get('items') or []))} item(s), "
-            f"subtotal ₹{commerce.view_cart(user_id).get('subtotal', 0)}). "
-            "Please review the cart or Activity Log to confirm or adjust before checkout."
-        ),
-        "model": active_model,
-        "tool_trace": trace,
-        "preview": preview,
-        "order": order,
-    }
+    gem_res = _run_gemini_turn(user_id=user_id, message=message, history=history, max_steps=max_steps)
+    if gem_res is not None:
+        return gem_res
+    return _run_groq_turn(user_id=user_id, message=message, history=history, model=model, max_steps=max_steps)

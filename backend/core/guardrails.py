@@ -28,16 +28,19 @@ def assert_diet_ok(diet: str, veg_type: str, jain_friendly: bool) -> None:
 
     if normalized == "jain" and not jain_friendly:
         raise GuardrailError("DIET_VIOLATION", "Dish is not Jain-friendly.")
-    if normalized == "veg" and dish_veg != "veg":
+    if normalized in {"veg", "vegan"} and dish_veg != "veg":
         raise GuardrailError("DIET_VIOLATION", f"Dish ({dish_veg}) violates veg diet.")
     if normalized == "eggetarian" and dish_veg not in {"veg", "egg"}:
         raise GuardrailError("DIET_VIOLATION", f"Dish ({dish_veg}) violates eggetarian diet.")
 
 
+def _norm_allergen(val: str) -> str:
+    return val.strip().lower().rstrip("s")
+
+
 def assert_allergens_ok(user_allergens: list[str], dish_allergens: list[str]) -> None:
-    blocked = {a.strip().lower() for a in user_allergens if a} & {
-        a.strip().lower() for a in dish_allergens if a
-    }
+    user_norm = {_norm_allergen(a) for a in user_allergens if a and a.strip()}
+    blocked = {a.strip().lower() for a in dish_allergens if a and _norm_allergen(a) in user_norm}
     if blocked:
         raise GuardrailError(
             "ALLERGEN_VIOLATION",

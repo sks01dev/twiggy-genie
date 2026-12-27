@@ -473,3 +473,45 @@ def cancel_order(order_id: str, user_id: str, database_url: str | None = None) -
         conn.commit()
 
     return {"order_id": order_id, "status": "CANCELLED"}
+
+
+def clear_cart(user_id: str, database_url: str | None = None) -> dict[str, Any]:
+    with psycopg.connect(_db_url(database_url), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            _get_user(cur, user_id)
+            cur.execute("DELETE FROM cart_items WHERE user_id = %s", (user_id,))
+        conn.commit()
+    return view_cart(user_id=user_id, database_url=database_url)
+
+
+def list_orders(user_id: str, limit: int = 5, database_url: str | None = None) -> list[dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    with psycopg.connect(_db_url(database_url), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            _get_user(cur, user_id)
+            cur.execute(
+                "SELECT * FROM orders WHERE user_id = %s ORDER BY created_at DESC LIMIT %s",
+                (user_id, int(limit)),
+            )
+            rows = list(cur.fetchall())
+            for order in rows:
+                next_status = _advance_status(order["status"], order["created_at"], now)
+                if next_status != order["status"]:
+                    cur.execute(
+                        "UPDATE orders SET status = %s, updated_at = %s WHERE id = %s",
+                        (next_status, now, order["id"]),
+                    )
+                    order["status"] = next_status
+        conn.commit()
+    return [
+        {
+            "order_id": o["id"],
+            "restaurant_id": o["restaurant_id"],
+            "status": o["status"],
+            "total": int(o["total"]),
+            "eta_minutes": int(o["eta_minutes"]),
+            "delivery_address": o["delivery_address"],
+            "items": list(o["items_json"] or []),
+        }
+        for o in rows
+    ]

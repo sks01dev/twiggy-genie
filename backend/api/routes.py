@@ -155,6 +155,11 @@ def api_place_order(
         _raise_domain_error(exc)
 
 
+@router.get("/orders")
+def api_list_orders(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    return {"orders": commerce.list_orders(user_id=user["id"])}
+
+
 @router.get("/orders/{order_id}")
 def api_track_order(
     order_id: str,

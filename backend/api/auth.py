@@ -39,7 +39,13 @@ def get_or_create_eval_user(
             cur.execute("SELECT * FROM users WHERE id = %s", (user_id,))
             existing = cur.fetchone()
             if existing:
-                return dict(existing)
+                cur.execute(
+                    "UPDATE users SET diet = %s, allergens = %s::jsonb WHERE id = %s RETURNING *",
+                    (diet, json.dumps(allergen_list), user_id),
+                )
+                updated = cur.fetchone()
+                conn.commit()
+                return dict(updated)
 
             cur.execute(
                 """
