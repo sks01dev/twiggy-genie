@@ -77,6 +77,17 @@ PYTHONPATH=. uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
 
 ---
 
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
+## Author
+
+Built by **Shivam Kumar Swarnkar** for India AI Open (Round 2).  
+GitHub: [@sks01dev](https://github.com/sks01dev)
+
 ## AI Usage Log
 
 * Used AI coding assistants for iterative debugging, boilerplate generation, and UI layout refinement.
