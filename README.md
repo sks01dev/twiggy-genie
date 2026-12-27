@@ -10,7 +10,7 @@ Twiggy Genie is an AI food-ordering platform consisting of a PostgreSQL-backed *
 
 ---
 
-## Architecture & Core Features
+## Core Features
 
 * **Twiggy Commerce API (`/api/*`)**: Restaurant search, menu filtering with `safe_for_user` flags, persistent per-user carts, two-phase transactional checkout (`preview` -> `place`), order tracking with simulated lifecycle progression, and cancellation.
 * **Streamable HTTP MCP Server (`/mcp/mcp`)**: Exposes `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `clear_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order` over stateless JSON-RPC.
@@ -76,8 +76,17 @@ PYTHONPATH=. uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
 | Agent & MCP | `POST /api/agent/chat`, `POST /mcp/mcp` |
 
 ---
+## Preview
+<img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/08fd5d7e-0b22-4466-a1a7-48c5bb646be2" />
+<img width="1366" height="651" alt="image" src="https://github.com/user-attachments/assets/d87d3967-89be-44ed-8a57-7cefa44c2391" />
 
 ---
+
+
+## AI Usage Log
+
+* Used AI coding assistants for iterative debugging, boilerplate generation, and UI layout refinement.
+* All core invariants—PostgreSQL row-locked checkout transactions, `cart_hash` validation, normalized allergen/diet guardrails, MCP tool parity, and multi-provider tool-calling orchestration—were manually reviewed and verified against live Postgres state and `backend/tests/run_evals.py`.
 
 ## License
 
@@ -87,8 +96,3 @@ This project is licensed under the [MIT License](LICENSE).
 
 Built by **Shivam Kumar Swarnkar** for India AI Open (Round 2).  
 GitHub: [@sks01dev](https://github.com/sks01dev)
-
-## AI Usage Log
-
-* Used AI coding assistants for iterative debugging, boilerplate generation, and UI layout refinement.
-* All core invariants—PostgreSQL row-locked checkout transactions, `cart_hash` validation, normalized allergen/diet guardrails, MCP tool parity, and multi-provider tool-calling orchestration—were manually reviewed and verified against live Postgres state and `backend/tests/run_evals.py`.
