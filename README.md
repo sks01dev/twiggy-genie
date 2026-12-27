@@ -78,6 +78,7 @@ PYTHONPATH=. uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
 ---
 ## Preview
 <img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/08fd5d7e-0b22-4466-a1a7-48c5bb646be2" />
+---
 <img width="1366" height="651" alt="image" src="https://github.com/user-attachments/assets/d87d3967-89be-44ed-8a57-7cefa44c2391" />
 
 ---
