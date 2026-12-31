@@ -10,6 +10,16 @@ Twiggy Genie is an AI food-ordering platform consisting of a PostgreSQL-backed *
 
 ---
 
+## Preview
+<img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/08fd5d7e-0b22-4466-a1a7-48c5bb646be2" />
+
+---
+
+<img width="1366" height="651" alt="image" src="https://github.com/user-attachments/assets/d87d3967-89be-44ed-8a57-7cefa44c2391" />
+
+---
+
+
 ## Core Features
 
 * **Twiggy Commerce API (`/api/*`)**: Restaurant search, menu filtering with `safe_for_user` flags, persistent per-user carts, two-phase transactional checkout (`preview` -> `place`), order tracking with simulated lifecycle progression, and cancellation.
@@ -74,14 +84,6 @@ PYTHONPATH=. uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
 | Checkout | `POST /api/orders/preview`, `POST /api/orders` / `preview_order`, `place_order` |
 | Orders | `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`, `GET /api/orders/{id}/stream` / `track_order`, `cancel_order` |
 | Agent & MCP | `POST /api/agent/chat`, `POST /mcp/mcp` |
-
----
-## Preview
-<img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/08fd5d7e-0b22-4466-a1a7-48c5bb646be2" />
-
----
-
-<img width="1366" height="651" alt="image" src="https://github.com/user-attachments/assets/d87d3967-89be-44ed-8a57-7cefa44c2391" />
 
 ---
 
