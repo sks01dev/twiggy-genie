@@ -6,7 +6,7 @@
 [![Gemini](https://img.shields.io/badge/Gemini-Tool%20Calling-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Groq](https://img.shields.io/badge/Groq-Fallback-F55036?style=flat-square)](https://groq.com/)
 
-Twiggy Genie is an AI food-ordering platform consisting of a PostgreSQL-backed **Twiggy Commerce REST API**, a remote **Streamable HTTP MCP server** (`/mcp/mcp`), and **Genie**, a web assistant with visible tool execution, live cart/order hydration, and deterministic safety guardrails.
+Twiggy Genie is an AI food-ordering platform consisting of a PostgreSQL-backed **Twiggy Commerce REST API**, a remote **Streamable HTTP MCP server**, and **Genie**, a web assistant with visible tool execution, live cart/order hydration, and deterministic safety guardrails.
 
 ---
 
